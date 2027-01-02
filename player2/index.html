@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page="player2" class="ui-overlay-ctrl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="增强版直播播放器：支持 M3U 播放列表、EPG 节目单、多线路切换与 SOCKS5 代理播放。">
+    <meta name="theme-color" content="#f1effa" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+    <meta name="format-detection" content="telephone=no, email=no, address=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="referrer" content="no-referrer">
+  <title>增强版直播播放器 - 播放列表 / EPG / SOCKS5代理</title>
+  <!-- 播放器风格 favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236a8dff'%3E%3Cpath d='M3 3v18l15-9-15-9z'/%3E%3C/svg%3E">
+  <link rel="shortcut icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236a8dff'%3E%3Cpath d='M3 3v18l15-9-15-9z'/%3E%3C/svg%3E">
+  <!-- 外部资源 -->
+    <link rel="stylesheet" href="../assets/icons.css?v=1.4">
+  <script defer src="../player/hls.min.js"></script>
+  <!-- 本地样式 -->
+  <link rel="stylesheet" href="style.css">
+  <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval'; worker-src * blob: 'unsafe-inline'; connect-src * 'unsafe-inline'; img-src * data: blob:; frame-src *; style-src * 'unsafe-inline';">  
+
+    <link rel="stylesheet" href="../assets/ui.css?v=1.4">
+    <link rel="stylesheet" href="../assets/theme.css?v=1.4">
+    <link rel="stylesheet" href="../assets/skins/player2.css?v=1.4">
+    <link rel="stylesheet" href="../assets/player-ui.css?v=1.4">
+    <script src="../assets/ui.js?v=1.4" data-page="player2" data-home="../" data-player></script>
+</head>
+<body class="ui-player">
+  <script>
+    // 在首个可见元素之前恢复主题，避免暗色模式下先绘制浅色页面。
+    (function () {
+      let saved = null;
+      try {
+        saved = localStorage.getItem('darkMode');
+        if (localStorage.getItem('systemTimeDisplayMode') === 'hidden') document.body.classList.add('clock-off');
+      } catch {}
+      const dark = saved === null ? matchMedia('(prefers-color-scheme: dark)').matches : saved === 'true';
+      document.body.classList.toggle('dark-mode', dark);
+    })();
+  </script>
+    <noscript><div class="ui-noscript">本工具需要启用 JavaScript 才能使用，请在浏览器设置中开启。</div></noscript>
+<div id="app-container">
+  <header class="header">
+    <div class="logo">
+      <i aria-hidden="true" class="fas fa-play-circle"></i>
+      <h1>增强版直播播放器</h1>
+    </div>
+    <div class="header-actions">
+      <a class="btn btn-icon btn-secondary" href="../" aria-label="返回工具箱首页" data-label="工具箱"><i class="fas fa-home" aria-hidden="true"></i></a>
+      <button class="btn btn-icon btn-secondary" id="themeToggle" aria-label="切换主题">
+        <i aria-hidden="true" class="fas fa-moon"></i><i aria-hidden="true" class="fas fa-sun"></i>
+      </button>
+      <button class="btn btn-icon btn-secondary" id="toggleSystemTimeBtn" aria-label="显示/隐藏系统时间">
+        <i aria-hidden="true" class="fas fa-clock"></i>
+      </button>
+      <button class="btn btn-icon btn-secondary" id="headerPlaylistToggleBtn" data-label="播放列表" aria-label="打开播放列表">
+        <i aria-hidden="true" class="fas fa-list-ul"></i>
+      </button>
+      <button class="btn btn-icon btn-secondary" id="headerSettingsToggleBtn" data-label="设置" aria-label="打开设置">
+        <i aria-hidden="true" class="fas fa-cog"></i>
+      </button>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <section class="video-player-section">
+      <button type="button" id="uploadPlaceholder" class="upload-placeholder">
+        <span class="stage-mark"><i aria-hidden="true" class="fas fa-play"></i></span>
+        <strong>打开本地视频</strong>
+        <span class="stage-hint">点击选择<span class="drop-hint">或拖入视频文件</span> · MP4 / WebM / MOV 等</span>
+      </button>
+
+      <div class="video-container" id="videoContainer">
+        <video id="videoPlayer" playsinline webkit-playsinline></video>
+        <div id="xgplayerContainer" style="display: none;"></div>
+        <div id="systemTimeDisplay"></div>
+        <div id="resolutionDisplay" class="resolution-display"></div>
+        <div id="fpsDisplay" class="fps-display"></div>
+        <div id="inVideoControls">
+          <button class="btn btn-icon" id="inVideoPlayPauseBtn" aria-label="播放/暂停">
+            <i aria-hidden="true" class="fas fa-play"></i>
+          </button>
+          <div id="inVideoCurrentTimeDisplay" class="time-display">00:00</div>
+          <input type="range" min="0" max="0" value="0" step="0.01" class="seek-slider" id="inVideoSeekSlider" aria-label="播放进度">
+          <div id="inVideoDurationDisplay" class="time-display">00:00</div>
+          <div class="volume-controls">
+            <button id="muteControl" type="button" aria-label="静音"><i aria-hidden="true" class="fas fa-volume-up" id="inVideoVolumeIcon"></i></button>
+            <input type="range" min="0" max="100" value="100" class="volume-slider" id="inVideoVolumeSlider" aria-label="音量调节">
+            <span id="inVideoVolumePercentageDisplay">100%</span>
+          </div>
+          <!-- 新增线路选择器 -->
+ <div class="line-selector" id="lineSelector" style="display: none;">
+  <button class="line-btn" id="prevLineBtn" aria-label="上一条线路">
+    <i aria-hidden="true" class="fas fa-chevron-left"></i>
+  </button>
+  <span id="lineInfo" class="line-info">线路1</span>
+  <button class="line-btn" id="nextLineBtn" aria-label="下一条线路">
+    <i aria-hidden="true" class="fas fa-chevron-right"></i>
+  </button>
+</div>
+          <div class="speed-dropdown" id="speedDropdown">
+            <button class="btn btn-icon btn-secondary" id="speedBtn" aria-label="播放速度">
+              <i aria-hidden="true" class="fas fa-tachometer-alt"></i>
+            </button>
+            <div class="speed-menu" id="speedMenu">
+              <button data-speed="0.5">0.5x</button>
+              <button data-speed="0.75">0.75x</button>
+              <button data-speed="1" class="active-speed-btn">1x</button>
+              <button data-speed="1.25">1.25x</button>
+              <button data-speed="1.5">1.5x</button>
+              <button data-speed="2">2x</button>
+            </div>
+          </div>
+          <button class="btn btn-icon" id="inVideoFullscreenBtn" aria-label="全屏">
+            <i aria-hidden="true" class="fas fa-expand"></i>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="main-control-bar">
+      <div class="control-row" id="topPlayerControls" hidden inert>
+        <div class="top-row">
+          <button class="btn btn-icon btn-secondary" id="playPauseBtn" aria-label="播放/暂停">
+            <i aria-hidden="true" class="fas fa-play"></i>
+          </button>
+          <div class="progress-bar-container">
+            <div id="currentTimeDisplay" class="time-display">00:00</div>
+            <input type="range" min="0" max="0" value="0" step="0.01" class="seek-slider" id="seekSlider" aria-label="播放进度">
+            <div id="durationDisplay" class="time-display">00:00</div>
+          </div>
+        </div>
+        <div class="bottom-row">
+          <div class="volume-controls">
+            <i aria-hidden="true" class="fas fa-volume-up" id="volumeIcon" aria-label="音量图标"></i>
+            <input type="range" min="0" max="100" value="100" class="volume-slider" id="volumeSlider" aria-label="音量调节">
+            <span id="volumePercentageDisplay">100%</span>
+          </div>
+          <button class="btn btn-icon btn-secondary" id="fullscreenBtn" aria-label="全屏">
+            <i aria-hidden="true" class="fas fa-expand"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="input-group source-group">
+          <label for="videoURL"><i aria-hidden="true" class="fas fa-link"></i> 在线播放</label>
+          <input type="text" id="videoURL" inputmode="url" enterkeyhint="go" spellcheck="false" autocomplete="off" placeholder="粘贴视频地址或 M3U8 链接…" />
+          <button class="btn btn-primary" id="loadVideoBtn"><i aria-hidden="true" class="fas fa-play"></i> 开始播放</button>
+          <button class="btn btn-danger" id="stopPlaybackBtn" disabled><i aria-hidden="true" class="fas fa-stop"></i> 停止播放</button>
+        </div>
+      </div>
+
+      <!-- SOCKS5代理控制行 -->
+      <div class="proxy-section">
+        <div class="proxy-header">
+          <button class="btn btn-proxy" id="toggleProxyBtn">
+            <i aria-hidden="true" class="fas fa-network-wired"></i> <span id="proxyStatusText">代理: 关闭</span>
+          </button>
+          <button class="btn btn-icon btn-secondary" id="showProxySettingsBtn" title="代理设置">
+            <i aria-hidden="true" class="fas fa-cog"></i>
+          </button>
+        </div>
+        <div class="proxy-settings-panel" id="proxySettingsPanel">
+          <div class="proxy-input-row">
+            <input type="text" id="proxyHost" placeholder="SOCKS5服务器IP">
+            <input type="number" id="proxyPort" placeholder="端口">
+          </div>
+          <div class="proxy-input-row">
+            <input type="text" id="proxyUser" placeholder="用户名(可选)">
+            <input type="password" id="proxyPass" placeholder="密码(可选)">
+          </div>
+          <div class="proxy-actions">
+            <button class="btn btn-warning btn-sm" id="testProxyBtn">测试代理</button>
+            <button class="btn btn-success btn-sm" id="saveProxyBtn">保存配置</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="statusIndicator" role="status" aria-live="polite" class="status-indicator stopped">
+        <i aria-hidden="true" class="fas fa-circle"></i> 播放器已就绪
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 设置面板 -->
+<aside inert class="drawer-panel settings-panel-drawer" id="settingsPanel">
+  <div class="drawer-header">
+    <span class="drawer-title-wrapper"><i aria-hidden="true" class="fas fa-cog"></i> 播放器设置</span>
+    <button class="close-btn" aria-label="关闭面板" id="closeSettingsBtn"><i aria-hidden="true" class="fas fa-times"></i></button>
+  </div>
+  <div class="drawer-content">
+    <div class="setting-group">
+      <h4><i aria-hidden="true" class="fas fa-image"></i> 背景定制</h4>
+      <div class="input-group" style="margin-bottom: var(--spacing-sm);">
+        <input type="text" id="backgroundURL" placeholder="背景图片URL（留空为无背景）" />
+        <button class="btn btn-secondary" id="applyBackgroundBtn">应用</button>
+      </div>
+      <div class="slider-group">
+        <label for="backgroundBlurSlider">模糊度:</label>
+        <input type="range" id="backgroundBlurSlider" min="0" max="20" step="1" value="5" />
+        <span id="backgroundBlurValue">5px</span>
+      </div>
+      <button class="btn btn-secondary btn-full-width" id="resetBackgroundBtn"><i aria-hidden="true" class="fas fa-redo-alt"></i> 清除背景</button>
+    </div>
+
+    <div class="setting-group">
+      <h4><i aria-hidden="true" class="fas fa-film"></i> 画面调节</h4>
+      <div class="btn-group" style="margin-bottom: var(--spacing-sm);">
+        <button class="btn btn-secondary" id="rotate90Btn"><i aria-hidden="true" class="fas fa-redo-alt"></i> 旋转 90°</button>
+        <button class="btn btn-secondary" id="flipXBtn"><i aria-hidden="true" class="fas fa-arrows-alt-h"></i> 水平镜像</button>
+        <button class="btn btn-secondary" id="flipYBtn"><i aria-hidden="true" class="fas fa-arrows-alt-v"></i> 垂直镜像</button>
+      </div>
+      <div class="slider-group">
+        <label for="zoomSlider">缩放:</label>
+        <input type="range" id="zoomSlider" min="50" max="300" step="1" value="100" />
+        <span id="zoomValue">100%</span>
+      </div>
+      <button class="btn btn-secondary btn-full-width" id="resetTransformBtn"><i aria-hidden="true" class="fas fa-sync-alt"></i> 重置画面</button>
+    </div>
+
+    <div class="setting-group">
+      <h4><i aria-hidden="true" class="fas fa-palette"></i> 滤镜调节</h4>
+      <div class="slider-group"><label for="brightnessSlider">亮度:</label><input type="range" id="brightnessSlider" min="0" max="200" step="1" value="100" /><span id="brightnessValue">100%</span></div>
+      <div class="slider-group"><label for="contrastSlider">对比度:</label><input type="range" id="contrastSlider" min="0" max="200" step="1" value="100" /><span id="contrastValue">100%</span></div>
+      <div class="slider-group"><label for="saturationSlider">饱和度:</label><input type="range" id="saturationSlider" min="0" max="200" step="1" value="100" /><span id="saturationValue">100%</span></div>
+      <div class="slider-group"><label for="sharpenSlider">锐化:</label><input type="range" id="sharpenSlider" min="0" max="10" step="1" value="0" /><span id="sharpenValue">0</span></div>
+      <div class="btn-group preset-buttons" id="filterPresetsContainer" style="margin-top: var(--spacing-sm);">
+        <button class="btn btn-secondary preset-btn" data-preset="vibrant">鲜艳</button>
+        <button class="btn btn-secondary preset-btn" data-preset="cinematic">电影</button>
+        <button class="btn btn-secondary preset-btn" data-preset="monochrome">黑白</button>
+      </div>
+      <button class="btn btn-secondary btn-full-width" id="resetFilterBtn"><i aria-hidden="true" class="fas fa-sync-alt"></i> 重置滤镜</button>
+    </div>
+  </div>
+</aside>
+
+<!-- 播放列表面板（替代历史记录位置） -->
+<aside inert class="drawer-panel playlist-panel-drawer" id="playlistPanel">
+  <div class="drawer-header">
+    <span class="drawer-title-wrapper"><i aria-hidden="true" class="fas fa-list-ul"></i> 播放列表</span>
+    <button class="close-btn" aria-label="关闭面板" id="closePlaylistBtn"><i aria-hidden="true" class="fas fa-times"></i></button>
+  </div>
+  
+  <div class="playlist-tabs">
+    <button class="tab-btn active" data-tab="channels"><i aria-hidden="true" class="fas fa-list-ul"></i> 频道列表</button>
+    <button class="tab-btn" data-tab="epg"><i aria-hidden="true" class="fas fa-calendar"></i> 节目单</button>
+  </div>
+  
+  <div class="drawer-content">
+<!-- 频道列表标签页 -->
+<div class="tab-content" id="channelsTab">
+  <div class="playlist-controls">
+    <button class="btn btn-secondary btn-sm" id="importM3uBtn"><i aria-hidden="true" class="fas fa-upload"></i> 导入 M3U</button>
+    <button class="btn btn-secondary btn-sm" id="clearPlaylistBtn"><i aria-hidden="true" class="fas fa-trash"></i> 清空列表</button>
+    <button class="btn btn-secondary btn-sm" id="refreshEpgBtn"><i aria-hidden="true" class="fas fa-sync-alt"></i> 刷新 EPG</button>
+  </div>
+  <div id="epgStatus" role="status"></div>
+  <div class="playlist-groups" id="playlistGroups"></div>
+</div>
+    
+    <!-- 节目单标签页 -->
+    <div class="tab-content" id="epgTab" style="display: none;">
+      <div class="epg-info">
+        <div class="epg-channel-name" id="epgChannelName">请在频道列表中选择频道查看节目单</div>
+        <div class="epg-programs" id="epgPrograms"></div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+
+
+<svg id="sharpen-svg-filters" style="display:none;width:0;height:0;position:absolute;"></svg>
+
+<script src="../assets/player-ui.js?v=1.4"></script>
+<script src="main.js?v=1.4"></script>
+</body>
+</html>
